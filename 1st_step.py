@@ -6,7 +6,7 @@ from dataclasses import dataclass,asdict
 from scipy.interpolate import  CubicSpline
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout,QHBoxLayout,QDialog,QTableWidget,QTableWidgetItem,
-    QLabel, QMessageBox,QGroupBox,QLineEdit,QRadioButton,QPushButton,QTextEdit
+    QLabel, QMessageBox,QGroupBox,QLineEdit,QRadioButton,QPushButton,QTextEdit,QGridLayout
 )
 from PySide6.QtGui import QAction, QKeySequence,QDoubleValidator
 from PySide6.QtCore import Qt
@@ -21,6 +21,9 @@ class CPSC_Data:
     cp_exist:str|None
     cp_value:float|None
     soil_n:float|None
+    soil_rho:float|None
+    p_move_ir:float|None
+    p_move_noir:float|None
     dc_stray:float|None
     ac_stray:float|None
     drainage:str|None
@@ -36,14 +39,15 @@ class CPSC_Data:
             errors.append("缺少管径,防腐层类型")
         if not (self.c_rg or self.c_p or self.c_y):
             errors.append("缺少外防腐层评价")
-        if not (self.dc_stray or self.ac_stray):
-            errors.append("缺少杂散电流评价")
-        if not self.cp_value:
+        if not self.dc_stray and not self.ac_stray:
+            if self.cp_exist == "无阴保" and not self.p_move_noir and not (self.soil_rho and self.p_move_ir):
+                errors.append("缺少杂散电流评价")
+        if not self.cp_exist:
+            errors.append("缺少是否有阴极保护")
+        if not self.cp_value and self.cp_exist == "有阴保":
             errors.append("缺少阴极保护率")
         if not self.soil_n:
             errors.append("缺少土壤腐蚀性得分")
-        if not self.cp_exist:
-            errors.append("缺少是否有阴极保护")
         if not self.drainage:
             errors.append("缺少排流评价")
         return "；".join(errors)
@@ -62,6 +66,9 @@ class CPSC_Data:
             ('dc_stray','阴保管道电位正于要求的比例或无阴保管道正于自然电位20mV的比例'),
             ('ac_stray','交流电流密度'),
             ('soil_n','土壤腐蚀性评价N值'),
+            ('soil_rho','土壤电阻率（Ω·m）'),
+            ('p_move_ir','含IR降的电位正向偏移（mV）'),
+            ('p_move_noir','无IR降的电位正向偏移（mV）'),
             ('drainage','排流效果'),
         }
         if reverse:
@@ -257,20 +264,40 @@ class MainWindow(QMainWindow):
         #   杂散电流干扰
         stray_current=QGroupBox("杂散电流干扰")
         stray_layout=QHBoxLayout()
+        stray_grid=QGridLayout()
         self.cp=QRadioButton("有阴极保护")
         self.cp_0=QRadioButton("未实施阴极保护")
-        stray_layout.addWidget(self.cp)
-        stray_layout.addWidget(self.cp_0)
-        stray_layout.addWidget(QLabel("动态直流干扰-电位正于阴保要求（或正于自然电位20mV）的占比%"))
+        stray_grid.addWidget(self.cp,0,0)
+        stray_grid.addWidget(self.cp_0,0,1)
+
+        self.soil_rho = QLineEdit()
+        self.soil_rho.setValidator(QDoubleValidator(0, 10000.0, 0))  # 设置输入范围和小数位数
+        self.soil_rho.setPlaceholderText("请输入0~10000的数值")
+        stray_grid.addWidget(QLabel('土壤电阻率（Ω·m）'),0,2)
+        stray_grid.addWidget(self.soil_rho,0,3)
+        
+        self.stable_stray_input=QLineEdit()
+        self.stable_stray_input.setValidator(QDoubleValidator(-10000.0, 10000.0, 0))  # 设置输入范围和小数位数
+        self.stable_stray_input.setPlaceholderText("请输入-10000~+10000的数值")
+        stray_grid.addWidget(QLabel('稳态直流干扰—含IR降电位正向偏移（mV）'),1,0)
+        stray_grid.addWidget(self.stable_stray_input,1,1)
+        
+        self.stable_stray_input_noir=QLineEdit()
+        self.stable_stray_input_noir.setValidator(QDoubleValidator(-10000.0, 10000.0, 0))  # 设置输入范围和小数位数
+        self.stable_stray_input_noir.setPlaceholderText("请输入-10000~+10000的数值")
+        stray_grid.addWidget(QLabel('稳态直流干扰—无IR降电位正向偏移（mV）'),1,2)
+        stray_grid.addWidget(self.stable_stray_input_noir,1,3)
         self.stray_input=QLineEdit()
         self.stray_input.setValidator(QDoubleValidator(0.1, 100.0, 1))  # 设置输入范围和小数位数
         self.stray_input.setPlaceholderText("请输入0.1-100.0的数值")
-        stray_layout.addWidget(self.stray_input)
-        stray_layout.addWidget(QLabel("交流电流密度（A/m²）"))
+        stray_grid.addWidget(QLabel("动态直流干扰-电位正于阴保要求（或正于自然电位20mV）的占比%"),2,0)
+        stray_grid.addWidget(self.stray_input,2,1)
         self.ac_input=QLineEdit()
         self.ac_input.setValidator(QDoubleValidator(0, 1000, 2))  # 设置输入范围和小数位数
         self.ac_input.setPlaceholderText("请输入0-1000的数值")
-        stray_layout.addWidget(self.ac_input)
+        stray_grid.addWidget(QLabel("交流电流密度（A/m²）"),2,2)
+        stray_grid.addWidget(self.ac_input,2,3)
+        stray_layout.addLayout(stray_grid)
         stray_current.setLayout(stray_layout)
 
         #   排流效果
@@ -422,6 +449,9 @@ class MainWindow(QMainWindow):
         cp_exist='有阴保' if self.cp.isChecked()  else '无阴保'
         if not self.cp.isChecked() and not self.cp_0.isChecked():
             cp_exist=None
+        soil_rho_input = float(self.soil_rho.text()) if self.soil_rho.text() else None
+        p_move_ir_input = float(self.stable_stray_input.text()) if self.stable_stray_input.text() else None
+        p_move_noir_input = float(self.stable_stray_input_noir.text()) if self.stable_stray_input_noir.text() else None
         stray_input=float(self.stray_input.text()) if self.stray_input.text() else None
         stray_input_ac=float(self.ac_input.text()) if self.ac_input.text() else None
    
@@ -444,7 +474,10 @@ class MainWindow(QMainWindow):
                 dc_stray=stray_input,
                 ac_stray=stray_input_ac,
                 soil_n=soil_input,
-                drainage=drainage_eff
+                drainage=drainage_eff,
+                soil_rho=soil_rho_input,
+                p_move_ir=p_move_ir_input,
+                p_move_noir = p_move_noir_input
             )
             result=self.calculate(data=data0)
             self.show_result(R=result[0],final_score=result[1],data=result[2])
@@ -483,7 +516,7 @@ class MainWindow(QMainWindow):
         v_coat=MainWindow._compare(coating_rg,coating_p,coating_y)
         
         #   阴极保护隶属向量计算
-        cp_input=0.01*data.cp_value
+        cp_input=0.01*data.cp_value if data.cp_exist=='有阴保' else 0.0
         v_cp=MainWindow._vertical_calculate(cp_input,CONFIG["阴极保护区间"],True)
         
         #   土壤腐蚀性隶属向量计算
@@ -494,9 +527,19 @@ class MainWindow(QMainWindow):
         cp_exist=data.cp_exist
         stray_input=0.01*data.dc_stray if data.dc_stray else 0.0
         stray_input_ac=data.ac_stray if data.ac_stray else 0.0
+        if cp_exist == '有阴保':
+            v_stable = np.array( [1.0,0.0,0.0,0.0] if abs(1.0-cp_input)<1e-9 and not data.dc_stray and not data.ac_stray else [0.0,0.0,0.0,1.0])
+        elif data.p_move_noir:
+            v_stable = np.array( [1.0,0.0,0.0,0.0] if data.p_move_noir<=20.0 else [0.0,0.0,0.0,1.0] )
+        elif data.soil_rho > 200.0:
+            v_stable = np.array( [1.0,0.0,0.0,0.0] if data.p_move_ir<=300.0 else [0.0,0.0,0.0,1.0] )
+        elif data.soil_rho < 15.0:
+            v_stable = np.array( [1.0,0.0,0.0,0.0] if data.p_move_ir<=20.0 else [0.0,0.0,0.0,1.0] )
+        else:
+            v_stable = np.array( [1.0,0.0,0.0,0.0] if data.p_move_ir<=1.5*data.soil_rho else [0.0,0.0,0.0,1.0] )
         v_dc=MainWindow._vertical_calculate(stray_input,CONFIG[f"直流干扰区间-{cp_exist}"])
         v_ac=MainWindow._vertical_calculate(stray_input_ac,CONFIG["交流干扰区间"])
-        v_stray=MainWindow._compare(v_dc,v_ac)
+        v_stray=MainWindow._compare(v_dc,v_ac,v_stable)
 
         #   排流隶属向量
         v_dra = np.array([1.0,0.0,0.0,0.0] if data.drainage == '有效' else [0.0,0.0,0.0,1.0]) 
