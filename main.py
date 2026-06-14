@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QAction, QKeySequence,QDoubleValidator
 from PySide6.QtCore import Qt
+from utils import resource_path
 
 @dataclass
 class CPSC_Data:
@@ -487,7 +488,7 @@ class MainWindow(QMainWindow):
     @classmethod
     def calculate(cls,data:CPSC_Data)->tuple[NDArray[np.float64],float]:
         """根据参数计算隶属矩阵和评分"""
-        with open("19285-2026.json",encoding="UTF-8") as f:
+        with open(resource_path("19285-2026.json"),encoding="UTF-8") as f:
             CONFIG=json.load(f)
         
         #   防腐层隶属向量计算
