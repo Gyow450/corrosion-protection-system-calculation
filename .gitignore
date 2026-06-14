@@ -5,7 +5,8 @@ build/
 dist/
 wheels/
 *.egg-info
+test.py
+*.xlsx
 
 # Virtual environments
 .venv
-test.py
