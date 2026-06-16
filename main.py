@@ -76,6 +76,97 @@ class CPSC_Data:
             return dict(map(reversed,mapping_table))
         else:
             return dict(mapping_table)
+        
+    def calculate(self)->tuple[NDArray[np.float64],float,dict[str,float|str|float]]:
+        """计算隶属矩阵和最终得分"""
+        with open(resource_path("19285-2026.json"),encoding="UTF-8") as f:
+            CONFIG=json.load(f)
+        
+        #   防腐层隶属向量计算
+        d = self.pip_d
+        y_input = self.c_y if self.c_y else 0.0
+        p_input = self.c_p if self.c_p else 0.0
+        rg_input = self.c_rg if self.c_rg else 150.0
+        
+        c_type = self.c_type
+        
+        coating_rg=MainWindow._vertical_calculate(rg_input,CONFIG[f"{c_type}Rg值区间"],True) 
+        coating_p=MainWindow._vertical_calculate(p_input,CONFIG[f"{c_type}P值区间"])
+        
+        df=pd.DataFrame(CONFIG[f"{c_type}Y值区间"])
+        col=df.columns.to_list()
+        d_x=[float(t) for t in col]
+
+        if d<=min(d_x):
+            coating_y=MainWindow._vertical_calculate(y_input,CONFIG[f"{c_type}Y值区间"][str(int(min(d_x)))]) 
+        elif d>=max(d_x):
+            coating_y=MainWindow._vertical_calculate(y_input,CONFIG[f"{c_type}Y值区间"][str(int(max(d_x)))]) 
+        else:
+            df["inter"]=df.apply(MainWindow._interpolate,axis=1,x=d_x,x_new=d)
+            coating_y=MainWindow._vertical_calculate(y_input,df["inter"]) 
+
+        v_coat=MainWindow._compare(coating_rg,coating_p,coating_y)
+        
+        #   阴极保护隶属向量计算
+        cp_input=0.01*self.cp_value if self.cp_exist=='有阴保' else 0.0
+        v_cp=MainWindow._vertical_calculate(cp_input,CONFIG["阴极保护区间"],True)
+        
+        #   土壤腐蚀性隶属向量计算
+        soil_input=self.soil_n
+        v_soil=MainWindow._vertical_calculate(soil_input,CONFIG["土壤腐蚀性区间"])
+
+        #   杂散电流隶属向量计算
+        cp_exist=self.cp_exist
+        stray_input=0.01*self.dc_stray if self.dc_stray else 0.0
+        stray_input_ac=self.ac_stray if self.ac_stray else 0.0
+        if self.dc_stray or self.ac_stray:
+            v_stable = np.array( [1.0,0.0,0.0,0.0] )
+        elif cp_exist == '有阴保':
+            v_stable = np.array( [1.0,0.0,0.0,0.0] if abs(1.0-cp_input)<1e-9 and not self.dc_stray and not self.ac_stray else [0.0,0.0,0.0,1.0])
+        elif self.p_move_noir:
+            v_stable = np.array( [1.0,0.0,0.0,0.0] if self.p_move_noir<=20.0 else [0.0,0.0,0.0,1.0] )
+        elif self.soil_rho > 200.0:
+            v_stable = np.array( [1.0,0.0,0.0,0.0] if self.p_move_ir<=300.0 else [0.0,0.0,0.0,1.0] )
+        elif self.soil_rho < 15.0:
+            v_stable = np.array( [1.0,0.0,0.0,0.0] if self.p_move_ir<=20.0 else [0.0,0.0,0.0,1.0] )
+        else:
+            v_stable = np.array( [1.0,0.0,0.0,0.0] if self.p_move_ir<=1.5*self.soil_rho else [0.0,0.0,0.0,1.0] )
+        v_dc=MainWindow._vertical_calculate(stray_input,CONFIG[f"直流干扰区间-{cp_exist}"])
+        v_ac=MainWindow._vertical_calculate(stray_input_ac,CONFIG["交流干扰区间"])
+        v_stray=MainWindow._compare(v_dc,v_ac,v_stable)
+
+        #   排流隶属向量
+        v_dra = np.array([1.0,0.0,0.0,0.0] if self.drainage == '有效' else [0.0,0.0,0.0,1.0]) 
+
+        v_w:NDArray[np.float64]=np.array([0.402,0.269,0.099,0.066,0.163])
+        R_matrix=np.array(
+            [
+                v_coat,
+                v_cp,
+                v_soil,
+                v_stray,
+                v_dra
+            ]
+        )
+        R_matrix:NDArray[np.float64]=np.where(np.abs(R_matrix)<1e-5,0.0,R_matrix)
+        v_a=v_w@R_matrix
+        c_h=np.array([100,89,79,69])
+        c_m=np.array([95,85,75,65])
+        c_l=np.array([90,80,70,60])
+        s_h=np.sum(v_a*c_h)/np.sum(v_a)
+        s_m=np.sum(v_a*c_m)/np.sum(v_a)
+        s_l=np.sum(v_a*c_l)/np.sum(v_a)
+        s_=(s_h+s_m+s_l)/3.00
+
+        return (R_matrix,s_,asdict(self))
+    
+    @classmethod
+    def c_calcuulate(cls,data:dict[str,float|str|None])->str|tuple[NDArray[np.float64],float,dict[str,float|str|None]]:
+        try:
+            instance = cls(**data)
+            return instance.calculate()
+        except ValueError as e:
+            return str(e)
 
 
 class ResultDialog(QDialog):
@@ -480,95 +571,11 @@ class MainWindow(QMainWindow):
                 p_move_ir=p_move_ir_input,
                 p_move_noir = p_move_noir_input
             )
-            result=self.calculate(data=data0)
+            result=data0.calculate()
             self.show_result(R=result[0],final_score=result[1],data=result[2])
         except ValueError as e:
             QMessageBox.warning(self, "输入验证失败", str(e))
     
-    @classmethod
-    def calculate(cls,data:CPSC_Data)->tuple[NDArray[np.float64],float]:
-        """根据参数计算隶属矩阵和评分"""
-        with open(resource_path("19285-2026.json"),encoding="UTF-8") as f:
-            CONFIG=json.load(f)
-        
-        #   防腐层隶属向量计算
-        d = data.pip_d
-        y_input = data.c_y if data.c_y else 0.0
-        p_input = data.c_p if data.c_p else 0.0
-        rg_input = data.c_rg if data.c_rg else 150.0
-        
-        c_type = data.c_type
-        
-        coating_rg=MainWindow._vertical_calculate(rg_input,CONFIG[f"{c_type}Rg值区间"],True) 
-        coating_p=MainWindow._vertical_calculate(p_input,CONFIG[f"{c_type}P值区间"])
-        
-        df=pd.DataFrame(CONFIG[f"{c_type}Y值区间"])
-        col=df.columns.to_list()
-        d_x=[float(t) for t in col]
-
-        if d<=min(d_x):
-            coating_y=MainWindow._vertical_calculate(y_input,CONFIG[f"{c_type}Y值区间"][str(int(min(d_x)))]) 
-        elif d>=max(d_x):
-            coating_y=MainWindow._vertical_calculate(y_input,CONFIG[f"{c_type}Y值区间"][str(int(max(d_x)))]) 
-        else:
-            df["inter"]=df.apply(MainWindow._interpolate,axis=1,x=d_x,x_new=d)
-            coating_y=MainWindow._vertical_calculate(y_input,df["inter"]) 
-
-        v_coat=MainWindow._compare(coating_rg,coating_p,coating_y)
-        
-        #   阴极保护隶属向量计算
-        cp_input=0.01*data.cp_value if data.cp_exist=='有阴保' else 0.0
-        v_cp=MainWindow._vertical_calculate(cp_input,CONFIG["阴极保护区间"],True)
-        
-        #   土壤腐蚀性隶属向量计算
-        soil_input=data.soil_n
-        v_soil=MainWindow._vertical_calculate(soil_input,CONFIG["土壤腐蚀性区间"])
-
-        #   杂散电流隶属向量计算
-        cp_exist=data.cp_exist
-        stray_input=0.01*data.dc_stray if data.dc_stray else 0.0
-        stray_input_ac=data.ac_stray if data.ac_stray else 0.0
-        if data.dc_stray or data.ac_stray:
-            v_stable = np.array( [1.0,0.0,0.0,0.0] )
-        elif cp_exist == '有阴保':
-            v_stable = np.array( [1.0,0.0,0.0,0.0] if abs(1.0-cp_input)<1e-9 and not data.dc_stray and not data.ac_stray else [0.0,0.0,0.0,1.0])
-        elif data.p_move_noir:
-            v_stable = np.array( [1.0,0.0,0.0,0.0] if data.p_move_noir<=20.0 else [0.0,0.0,0.0,1.0] )
-        elif data.soil_rho > 200.0:
-            v_stable = np.array( [1.0,0.0,0.0,0.0] if data.p_move_ir<=300.0 else [0.0,0.0,0.0,1.0] )
-        elif data.soil_rho < 15.0:
-            v_stable = np.array( [1.0,0.0,0.0,0.0] if data.p_move_ir<=20.0 else [0.0,0.0,0.0,1.0] )
-        else:
-            v_stable = np.array( [1.0,0.0,0.0,0.0] if data.p_move_ir<=1.5*data.soil_rho else [0.0,0.0,0.0,1.0] )
-        v_dc=MainWindow._vertical_calculate(stray_input,CONFIG[f"直流干扰区间-{cp_exist}"])
-        v_ac=MainWindow._vertical_calculate(stray_input_ac,CONFIG["交流干扰区间"])
-        v_stray=MainWindow._compare(v_dc,v_ac,v_stable)
-
-        #   排流隶属向量
-        v_dra = np.array([1.0,0.0,0.0,0.0] if data.drainage == '有效' else [0.0,0.0,0.0,1.0]) 
-
-        v_w:NDArray[np.float64]=np.array([0.402,0.269,0.099,0.066,0.163])
-        R_matrix=np.array(
-            [
-                v_coat,
-                v_cp,
-                v_soil,
-                v_stray,
-                v_dra
-            ]
-        )
-        R_matrix:NDArray[np.float64]=np.where(np.abs(R_matrix)<1e-5,0.0,R_matrix)
-        v_a=v_w@R_matrix
-        c_h=np.array([100,89,79,69])
-        c_m=np.array([95,85,75,65])
-        c_l=np.array([90,80,70,60])
-        s_h=np.sum(v_a*c_h)/np.sum(v_a)
-        s_m=np.sum(v_a*c_m)/np.sum(v_a)
-        s_l=np.sum(v_a*c_l)/np.sum(v_a)
-        s_=(s_h+s_m+s_l)/3.00
-
-        return (R_matrix,s_,asdict(data))
-
 
 
     def show_result(self,R,final_score,data):
