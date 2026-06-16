@@ -29,7 +29,7 @@ def build():
     cmd = [
         sys.executable, "-m", "nuitka",
         "--standalone",
-        "--onefile",
+        # "--onefile",
         "--windows-disable-console",
         "--enable-plugin=pyside6",
         f"--include-data-files={JSON_FILE}={JSON_FILE}",
