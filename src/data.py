@@ -3,9 +3,83 @@ import numpy as np
 import pandas as pd
 from dataclasses import dataclass,asdict
 from scipy.interpolate import  CubicSpline
+from functools import total_ordering
 from numpy.typing import NDArray
 from pandas import Series
 from utils import resource_path
+
+class B_matrix(np.ndarray):
+    def __new__(cls, data:None|NDArray[np.float64] = None)->"B_matrix":
+        obj = np.ones((5,5),dtype=np.float64).view(cls)
+
+        if data is not None:
+            arr = np.asarray(data, dtype=np.float64)
+            if arr.shape != (5, 5):
+                raise ValueError(f"优先度矩阵要求 shape=(5,5)，收到 {arr.shape}")
+            # 以上三角（不含对角线）为准，强制下三角为倒数
+            for i in range(5):
+                for j in range(i + 1, 5):
+                    v = float(arr[i, j])
+                    if v == 0:
+                        raise ZeroDivisionError(f"({i},{j}) 不能为 0，否则倒数无意义")
+                    np.ndarray.__setitem__(obj, (i, j), v)
+                    np.ndarray.__setitem__(obj, (j, i), 1.0 / v)
+        return obj
+
+@total_ordering
+class V_membership(np.ndarray):
+    def __new__(cls, value:float|None,interval:list[float],reverse:bool = None)->"V_membership":
+        obj = np.array( [1.,0.,0.,0.] ).view(cls)
+        if value is None:
+            return obj
+        
+        u:NDArray[np.float64]=np.array([
+            (interval[0]+interval[1])/2,
+            (interval[1]+interval[2])/2,
+        ])
+      
+        if value<=interval[0]:
+            obj[0]=1
+        elif value<=u[0] and value>interval[0]:
+            obj[0]=(value-u[0])/(interval[0]-u[0])
+        else:
+            obj[0]=0
+
+        if value>=interval[0] and value<=u[0]:
+            obj[1]=(value-interval[0])/(u[0]-interval[0])
+        elif u[0]<value and value<=u[1]:
+            obj[1]=(value-u[1])/(u[0]-u[1])
+        else:
+            obj[1]=0
+
+        if u[0]<=value and value<=u[1]:
+            obj[2]=(value-u[0])/(u[1]-u[0])
+        elif u[1]<value and value<=interval[2]:
+            obj[2]=(value-interval[2])/(u[1]-interval[2])
+        else:
+            obj[2]=0
+
+        if u[1]<=value and value<=interval[2]:
+            obj[3]=(value-u[1])/(interval[2]-u[1])
+        elif value>interval[2]:
+            obj[3]=1
+        else:
+            obj[3]=0
+        if reverse==True:
+            obj=np.flip(obj)
+        return obj
+    
+    def __lt__(self,other:'V_membership')->bool:
+        for i in range(4):
+            if self[i] < other[i]:
+                return True
+            elif self[i] > other[i]:
+                return False
+        return False
+    
+    def __eq__(self, other):
+        return np.allclose(self,other)
+
 
 @dataclass
 class CPSC_Data:
@@ -72,47 +146,47 @@ class CPSC_Data:
         else:
             return dict(mapping_table)
         
-    @staticmethod
-    def _vertical_calculate(x:float|int|None,v:NDArray[np.float64]|list[float|int]|Series[float],reverse:bool=False)->NDArray[np.float64]:
-        """计算隶属向量,越大越安全的参数需最后反转"""
-        if x is None:
-            x = 0.0 if reverse else 10000.0
-        mu:NDArray[np.float64]=np.array([0.0,0.0,0.0,0.0])
-        u:NDArray[np.float64]=np.array([
-            (v[0]+v[1])/2,
-            (v[1]+v[2])/2,
-        ])
+    # @staticmethod
+    # def _vertical_calculate(x:float|int|None,v:NDArray[np.float64]|list[float|int]|Series[float],reverse:bool=False)->NDArray[np.float64]:
+    #     """计算隶属向量,越大越安全的参数需最后反转"""
+    #     if x is None:
+    #         x = 0.0 if reverse else 10000.0
+    #     mu:NDArray[np.float64]=np.array([0.0,0.0,0.0,0.0])
+    #     u:NDArray[np.float64]=np.array([
+    #         (v[0]+v[1])/2,
+    #         (v[1]+v[2])/2,
+    #     ])
       
-        if x<=v[0]:
-            mu[0]=1
-        elif x<=u[0] and x>v[0]:
-            mu[0]=(x-u[0])/(v[0]-u[0])
-        else:
-            mu[0]=0
+    #     if x<=v[0]:
+    #         mu[0]=1
+    #     elif x<=u[0] and x>v[0]:
+    #         mu[0]=(x-u[0])/(v[0]-u[0])
+    #     else:
+    #         mu[0]=0
 
-        if x>=v[0] and x<=u[0]:
-            mu[1]=(x-v[0])/(u[0]-v[0])
-        elif u[0]<x and x<=u[1]:
-            mu[1]=(x-u[1])/(u[0]-u[1])
-        else:
-            mu[1]=0
+    #     if x>=v[0] and x<=u[0]:
+    #         mu[1]=(x-v[0])/(u[0]-v[0])
+    #     elif u[0]<x and x<=u[1]:
+    #         mu[1]=(x-u[1])/(u[0]-u[1])
+    #     else:
+    #         mu[1]=0
 
-        if u[0]<=x and x<=u[1]:
-            mu[2]=(x-u[0])/(u[1]-u[0])
-        elif u[1]<x and x<=v[2]:
-            mu[2]=(x-v[2])/(u[1]-v[2])
-        else:
-            mu[2]=0
+    #     if u[0]<=x and x<=u[1]:
+    #         mu[2]=(x-u[0])/(u[1]-u[0])
+    #     elif u[1]<x and x<=v[2]:
+    #         mu[2]=(x-v[2])/(u[1]-v[2])
+    #     else:
+    #         mu[2]=0
 
-        if u[1]<=x and x<=v[2]:
-            mu[3]=(x-u[1])/(v[2]-u[1])
-        elif x>v[2]:
-            mu[3]=1
-        else:
-            mu[3]=0
-        if reverse==True:
-            mu=np.flip(mu)
-        return mu
+    #     if u[1]<=x and x<=v[2]:
+    #         mu[3]=(x-u[1])/(v[2]-u[1])
+    #     elif x>v[2]:
+    #         mu[3]=1
+    #     else:
+    #         mu[3]=0
+    #     if reverse==True:
+    #         mu=np.flip(mu)
+    #     return mu
     
     def calculate(self)->tuple[NDArray[np.float64],float,dict[str,float|str|None]]:
         """计算隶属矩阵和最终得分"""
@@ -127,30 +201,30 @@ class CPSC_Data:
         
         c_type = self.c_type
         
-        coating_rg=self._vertical_calculate(rg_input,CONFIG[f"{c_type}Rg值区间"],True) 
-        coating_p=self._vertical_calculate(p_input,CONFIG[f"{c_type}P值区间"])
+        coating_rg = V_membership( rg_input,CONFIG[f"{c_type}Rg值区间"],True ) 
+        coating_p = V_membership(p_input,CONFIG[f"{c_type}P值区间"])
         
         df=pd.DataFrame(CONFIG[f"{c_type}Y值区间"])
         col=df.columns.to_list()
         d_x=[float(t) for t in col]
 
         if d<=min(d_x):
-            coating_y=self._vertical_calculate(y_input,CONFIG[f"{c_type}Y值区间"][str(int(min(d_x)))]) 
+            coating_y = V_membership(y_input,CONFIG[f"{c_type}Y值区间"][str(int(min(d_x)))]) 
         elif d>=max(d_x):
-            coating_y=self._vertical_calculate(y_input,CONFIG[f"{c_type}Y值区间"][str(int(max(d_x)))]) 
+            coating_y = V_membership(y_input,CONFIG[f"{c_type}Y值区间"][str(int(max(d_x)))]) 
         else:
             df["inter"]=df.apply(self._interpolate,axis=1,x=d_x,x_new=d)
-            coating_y=self._vertical_calculate(y_input,df["inter"]) 
+            coating_y = V_membership(y_input,df["inter"]) 
 
-        v_coat=self._compare(coating_rg,coating_p,coating_y)
+        v_coat = min( coating_rg,coating_p,coating_y )
         
         #   阴极保护隶属向量计算
         cp_input=0.01*self.cp_value if self.cp_value and self.cp_exist=='有阴保' else 0.0
-        v_cp=self._vertical_calculate(cp_input,CONFIG["阴极保护区间"],True)
+        v_cp= V_membership(cp_input,CONFIG["阴极保护区间"],True)
         
         #   土壤腐蚀性隶属向量计算
         soil_input=self.soil_n
-        v_soil=self._vertical_calculate(soil_input,CONFIG["土壤腐蚀性区间"])
+        v_soil= V_membership(soil_input,CONFIG["土壤腐蚀性区间"])
 
         #   杂散电流隶属向量计算
         cp_exist=self.cp_exist
@@ -170,9 +244,9 @@ class CPSC_Data:
             v_stable = np.array( [1.0,0.0,0.0,0.0] if p_move_ir<=20.0 else [0.0,0.0,0.0,1.0] )
         else:
             v_stable = np.array( [1.0,0.0,0.0,0.0] if p_move_ir<=1.5*soil_rho else [0.0,0.0,0.0,1.0] )
-        v_dc=self._vertical_calculate(stray_input,CONFIG[f"直流干扰区间-{cp_exist}"])
-        v_ac=self._vertical_calculate(stray_input_ac,CONFIG["交流干扰区间"])
-        v_stray=self._compare(v_dc,v_ac,v_stable)
+        v_dc = V_membership(stray_input,CONFIG[f"直流干扰区间-{cp_exist}"])
+        v_ac = V_membership(stray_input_ac,CONFIG["交流干扰区间"])
+        v_stray = min( v_dc,v_ac,v_stable )
 
         #   排流隶属向量
         v_dra = np.array([1.0,0.0,0.0,0.0] if self.drainage == '有效' else [0.0,0.0,0.0,1.0]) 
@@ -199,18 +273,18 @@ class CPSC_Data:
 
         return (R_matrix,s_,asdict(self))
     
-    @staticmethod
-    def _compare(*vs:NDArray[np.float64])->NDArray[np.float64]:
-        """比较隶属向量，返回最小值"""
-        min_v:NDArray[np.float64]=np.array([1.0,0.0,0.0,0.0])
-        for v in vs:
-            for i in range(4):
-                if v[i]<min_v[i]:
-                    min_v=v
-                    break
-                elif v[i]>min_v[i]:
-                    break
-        return min_v
+    # @staticmethod
+    # def _compare(*vs:NDArray[np.float64])->NDArray[np.float64]:
+    #     """比较隶属向量，返回最小值"""
+    #     min_v:NDArray[np.float64]=np.array([1.0,0.0,0.0,0.0])
+    #     for v in vs:
+    #         for i in range(4):
+    #             if v[i]<min_v[i]:
+    #                 min_v=v
+    #                 break
+    #             elif v[i]>min_v[i]:
+    #                 break
+    #     return min_v
     
     @staticmethod
     def _interpolate(y:pd.Series,x:NDArray[np.float64]|list[float],x_new:float)->float:
