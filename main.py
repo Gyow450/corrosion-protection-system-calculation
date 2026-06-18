@@ -1,6 +1,6 @@
 import sys
 from PySide6.QtWidgets import  QApplication
-from ui.window import MainWindow
+from src.ui import MainWindow
 
 
 if __name__ == "__main__":

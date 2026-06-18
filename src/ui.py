@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QAction, QKeySequence,QDoubleValidator
 from PySide6.QtCore import Qt
-from data_and_cal.data_cal import CPSC_Data
+from src.data import CPSC_Data
 
 class ResultDialog(QDialog):
     def __init__(self,score:float,R:NDArray[np.float64],data:dict[str,str|float|None],parent = None):
