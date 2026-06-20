@@ -9,7 +9,9 @@ from PySide6.QtCore import Qt
 from src.data import CPSC_Data
 
 class ResultDialog(QDialog):
+    """结果展示弹窗"""
     def __init__(self,score:float,R:NDArray[np.float64],data:dict[str,str|float|None],parent = None):
+        """分数，隶属矩阵，输入数据字典"""
         super().__init__(parent)
         self.setWindowTitle("评价结果")
         self.resize(600, 700)
@@ -304,22 +306,22 @@ class MainWindow(QMainWindow):
         if not self.coat.isChecked() and not self.coat_0.isChecked():
             c_type = None
         
-        #   阴极保护隶属向量计算
-        cp_input=float(self.cp_input.text()) if self.cp_input.text() else None
+        #   阴极保护
+        cp_input=0.01*float(self.cp_input.text()) if self.cp_input.text() else None
         # v_cp=MainWindow._vertical_calculate(cp_input,data["阴极保护区间"],True)
         
-        #   土壤腐蚀性隶属向量计算
+        #   土壤腐蚀性
         soil_input=float(self.soil_input.text()) if self.soil_input.text() else None
         # v_soil=MainWindow._vertical_calculate(soil_input,data["土壤腐蚀性区间"])
 
-        #   杂散电流隶属向量计算
+        #   杂散电流
         cp_exist='有阴保' if self.cp.isChecked()  else '无阴保'
         if not self.cp.isChecked() and not self.cp_0.isChecked():
             cp_exist=None
         soil_rho_input = float(self.soil_rho.text()) if self.soil_rho.text() else None
         p_move_ir_input = float(self.stable_stray_input.text()) if self.stable_stray_input.text() else None
         p_move_noir_input = float(self.stable_stray_input_noir.text()) if self.stable_stray_input_noir.text() else None
-        stray_input=float(self.stray_input.text()) if self.stray_input.text() else None
+        stray_input=0.01*float(self.stray_input.text()) if self.stray_input.text() else None
         stray_input_ac=float(self.ac_input.text()) if self.ac_input.text() else None
    
 
