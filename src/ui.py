@@ -1,8 +1,11 @@
+from pathlib import Path
+
 import numpy as np
 from numpy.typing import NDArray
+import pandas as pd
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout,QHBoxLayout,QDialog,QTableWidget,QTableWidgetItem,
-    QLabel, QMessageBox,QGroupBox,QLineEdit,QRadioButton,QPushButton,QTextEdit,QGridLayout
+    QLabel, QMessageBox,QGroupBox,QLineEdit,QRadioButton,QPushButton,QTextEdit,QGridLayout,QFileDialog
 )
 from PySide6.QtGui import QAction, QKeySequence,QDoubleValidator
 from PySide6.QtCore import Qt
@@ -262,20 +265,20 @@ class MainWindow(QMainWindow):
         # --- 文件菜单 ---
         file_menu = menubar.addMenu("文件(&F)")  # &F 表示 Alt+F 快捷键
         
-        # 新建：带图标、快捷键、状态栏提示
-        action_new = QAction("新建(&N)", self)
-        action_new.setShortcut(QKeySequence("Ctrl+N"))  # 快捷键
-        action_new.setStatusTip("创建新文件")            # 状态栏提示
-        action_new.triggered.connect(self.on_new)
-        file_menu.addAction(action_new)
+            # 导入数据
+        action_import = file_menu.addAction("导入数据(&I)...")
+        action_import.setShortcut("Ctrl+I")
+        action_import.triggered.connect(self._import_data)
+        
+        # 导出模板（你之前的）
+        action_export = file_menu.addAction("导出模板(&E)...")
+        action_export.setShortcut("Ctrl+E")
+        # action_export.triggered.connect(self._export_template)
         
         file_menu.addSeparator()
-        
-        # 退出
-        action_exit = QAction("退出(&Q)", self)
-        action_exit.setShortcut(QKeySequence("Ctrl+Q"))
+        action_exit = file_menu.addAction("退出(&Q)")
+        action_exit.setShortcut("Ctrl+Q")
         action_exit.triggered.connect(self.close)
-        file_menu.addAction(action_exit)
         
         # --- 编辑菜单（带子菜单） ---
         edit_menu = menubar.addMenu("编辑(&E)")
@@ -291,11 +294,8 @@ class MainWindow(QMainWindow):
         # 状态栏
         self.statusBar().showMessage("就绪")
 
-    def on_new(self):
-        self.label.setText("Ctrl+N 或 菜单→新建 被触发")
-
     def on_calculate(self):
-        
+        """传入变量并计算，弹结果窗口"""
        
         #   防腐层隶属向量计算
         d=float(self.d_input.text()) if self.d_input.text() else None
@@ -353,9 +353,30 @@ class MainWindow(QMainWindow):
             self.show_result(R=result[0],final_score=result[1],data=result[2])
         except ValueError as e:
             QMessageBox.warning(self, "输入验证失败", str(e))
-    
-
 
     def show_result(self,R,final_score,data):
+        """弹结果窗"""
         dialog=ResultDialog(parent=self,R=R,score=final_score,data=data)
         dialog.exec()
+
+    def _import_data(self):
+        """弹出选择 xlsx 文件的对话框"""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,                           # 父窗口
+            "导入数据文件",                  # 对话框标题
+            str(Path.home()),               # 默认打开路径（用户目录）
+            "Excel 文件 (*.xlsx);;所有文件 (*)"  # 文件过滤器
+        )
+        
+        if not file_path:                   # 用户点了取消
+            return
+        
+        # 后续处理：读取 xlsx
+        try:          
+            df = pd.read_excel(file_path)
+            
+            QMessageBox.information(self, "导入成功", f"已选择：\n{file_path}")
+        
+        except Exception as e:
+            QMessageBox.critical(self, "导入失败", str(e))
+
