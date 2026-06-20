@@ -6,7 +6,8 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QAction, QKeySequence,QDoubleValidator
 from PySide6.QtCore import Qt
-from src.data import CPSC_Data
+
+from src.data import CPSC_Data,PipCalculate
 
 class ResultDialog(QDialog):
     """结果展示弹窗"""
@@ -35,7 +36,7 @@ class ResultDialog(QDialog):
         self.result_text_edit.setFixedHeight(100)
         data_text=''
         for key,value in data.items():
-            data_text += f"{CPSC_Data.alias_name_trans()[key]}：{value}；" if value else ''
+            data_text += f"{CPSC_Data.alias_name_trans()[key]}：{value}； " if value else ''
         result_text = f"腐蚀防护系统质量评价得分为{score:.2f}，"
         if score>=90:
             result_text+='等级评价为“1”级，系统功能完好，满足设计要求，在6年的检验周期内能有效使用'
@@ -348,7 +349,7 @@ class MainWindow(QMainWindow):
                 p_move_ir=p_move_ir_input,
                 p_move_noir = p_move_noir_input
             )
-            result=data0.calculate()
+            result=PipCalculate(data0).calculate()     
             self.show_result(R=result[0],final_score=result[1],data=result[2])
         except ValueError as e:
             QMessageBox.warning(self, "输入验证失败", str(e))
