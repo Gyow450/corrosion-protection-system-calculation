@@ -109,7 +109,7 @@ def _load_config() -> dict:
         return json.load(f)
 
 class PipCalculate:
-    def __init__(self,params:CPSC_Data):
+    def __init__(self,params:'CPSC_Data'):
         self.p = params
 
     @staticmethod
