@@ -11,8 +11,8 @@ from src.data import CPSC_Data,PipCalculate
 
 class ResultDialog(QDialog):
     """结果展示弹窗"""
-    def __init__(self,score:float,R:NDArray[np.float64],data:dict[str,str|float|None],parent = None):
-        """分数，隶属矩阵，输入数据字典"""
+    def __init__(self,score:float,R:NDArray[np.float64],data:dict[str,str|float|None],A_matrix:NDArray[np.float64],parent = None):
+        """分数，隶属矩阵，输入数据字典，评价结果向量"""
         super().__init__(parent)
         self.setWindowTitle("评价结果")
         self.resize(600, 700)
@@ -37,7 +37,7 @@ class ResultDialog(QDialog):
         data_text=''
         for key,value in data.items():
             data_text += f"{CPSC_Data.alias_name_trans()[key]}：{value}； " if value else ''
-        result_text = f"腐蚀防护系统质量评价得分为{score:.2f}，"
+        result_text = f"结果向量A=[{', '.join(f'{x:.4f}' for x in A_matrix)}]\n腐蚀防护系统质量评价得分为{score:.2f}，"
         if score>=90:
             result_text+='等级评价为“1”级，系统功能完好，满足设计要求，在6年的检验周期内能有效使用'
         elif score>=80:
@@ -350,12 +350,12 @@ class MainWindow(QMainWindow):
                 p_move_noir = p_move_noir_input
             )
             result=PipCalculate(data0).calculate()     
-            self.show_result(R=result[0],final_score=result[1],data=result[2])
+            self.show_result(R=result[0],final_score=result[1],data=result[2],A_matrix=result[3])
         except ValueError as e:
             QMessageBox.warning(self, "输入验证失败", str(e))
     
 
 
-    def show_result(self,R,final_score,data):
-        dialog=ResultDialog(parent=self,R=R,score=final_score,data=data)
+    def show_result(self,R,final_score,data,A_matrix):
+        dialog=ResultDialog(parent=self,R=R,score=final_score,data=data,A_matrix=A_matrix)
         dialog.exec()

@@ -181,8 +181,8 @@ class PipCalculate:
         v_soil: V_membership,
         v_stray: V_membership,
         v_dra: V_membership,
-    ) -> tuple[NDArray[np.float64], float, dict[str, float | str | None]]:
-        """根据隶属向量计算隶属矩阵，最终得分"""
+    ) -> tuple[NDArray[np.float64], float, dict[str, float | str | None], NDArray[np.float64]]:
+        """根据隶属向量计算并返回：隶属矩阵、最终得分、输入参数字典、评价结果向量"""
         R_matrix = np.array([v_coat, v_cp, v_soil, v_stray, v_dra])
         R_matrix = np.where(np.abs(R_matrix) < 1e-5, 0.0, R_matrix)
         v_a = WEIGHTS @ R_matrix
@@ -192,10 +192,10 @@ class PipCalculate:
         s_l = np.sum(v_a * SCORE_LOW) / np.sum(v_a)
         s_ = (s_h + s_m + s_l) / 3.0
 
-        return R_matrix, s_, asdict(self.p)
+        return R_matrix, s_, asdict(self.p),v_a
     
-    def calculate(self) -> tuple[NDArray[np.float64], float, dict[str, float | str | None]]:
-        """返回隶属矩阵、最终得分"""
+    def calculate(self) -> tuple[NDArray[np.float64], float, dict[str, float | str | None], NDArray[np.float64]]:
+        """返回隶属矩阵、最终得分、输入参数字典、评价结果向量"""
         config = _load_config()
 
         v_coat = self._calc_coating(config)
